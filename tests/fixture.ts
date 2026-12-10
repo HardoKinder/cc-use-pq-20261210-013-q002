@@ -5,6 +5,9 @@ import { join } from "node:path";
 export function frame(type: string, sequence: number, data: Record<string, unknown>, id = "Demo") {
   return "event: " + type + "\r\nid: " + id + "\r\ndata: " + JSON.stringify({ sequence, ...data }) + "\r\n\r\n";
 }
+export function syncFrame(sequence: number, data: Record<string, unknown>, id = "Clock") {
+  return frame("sync", sequence, data, id);
+}
 export const open = frame("open", 1, { seat: "Host", room: "Stage", team: "Math", minute: 10, received: 10 });
 export const step = frame("step", 2, { seat: "Presenter", tool: "Graph", result: "done", note: "分数曲线示例", minute: 15, received: 15 });
 export const clip = frame("clip", 3, { seat: "Presenter", clip: "Main", start: 12, end: 18,

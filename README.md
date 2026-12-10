@@ -9,12 +9,16 @@
 来源清单 sources 含唯一 id 与本地相对 path。活动目录有 show、rooms 和 seats，席位含 id、room、role。主持席 moderator 开闭和登记答辩，演示席 operator 登记操作与片段，观察席 observer 独立出具核查。
 
 - 公共事件属性为 sequence、minute、received 和 seat。open 含 team、room。step 含 tool、result（done 或 error）、note。answer 含 topic、text。clip 含 clip、半开范围 start 和 end、access（public 或 internal）。close 的 outcome 为 complete 或 abandoned。
+- sync 是随同一事件流分块到达的现场校时材料：seat 给出被校时席位，from、to 为半开校时区间，offset 为相对该席位自报 minute 的整数校正（真实时刻 = minute + offset），state 为 sound 或 doubtful。同一席位区间若出现互相矛盾的 offset 或后到的 doubtful 记录，该段即不可靠；同一席位区间相互重叠也按冲突处理。
 - 独立观察文件的 checks 包含 id、session、clip、seat、seen、观察范围和 verdict（confirmed 或 obscured）。有效观察覆盖整个片段。会话需要有效闭幕与成功操作，观察证据有冲突时暂停放行。
+- 操作是否落在片段时窗内同时按席位自报 minute 与校时后时刻两种读数判断。两种读数一致且都在窗内才算定位成功；若两种读数导致不同放行结论，或依赖的校时段落 doubtful/conflicted，则片段以 need_evidence 保留补证，不能只采信参与方自报的分钟。没有任何校时材料覆盖的操作仍按自报 minute 判断。timing 段落给出校时段落、可定位操作到可播片段的 placements，以及未采纳的校时记录。
 - 发布接收文件格式为 show-receipts/1，含 show、签发摘要 report、distributor 和 copies。每项有 session、clip、begin、end、received、disposition（ready 或 declined）。签发之前的来单与未批准的片段单独登记。
 
 ## 使用
 
 使用 Node.js 22 和锁定依赖构建。npm run desk -- --help 可查看入口。preview、issue 按收件截止时间计算结论。verify 用原始输入复算。evidence 面向工作人员复核原字节，public 只列出准许发布的片段。changes 比较两个期次。reconcile 和 verify-reconciliation 对签发范围及实际交付接收记录进行复核。
+
+sync-review 读取已签发报告中的 timing 段落，列出全部校时段落（含 sound、doubtful、conflicted 状态与原始字节区间）、可定位操作的 placements 和被拒收的校时记录。clock-evidence 面向现场管理员，按会话重开每条操作原始的席位时刻、校时读数与确切字节，并同时重开相关席位全部校时记录原文；原件按半开字节区间回读并校验长度与摘要，任意读块分块都指向同一段原文，原件被改动即拒绝。
 
 npm test 执行全部测试。npm run acceptance 验收早晚两期、逐字节解析、独立观察、原件核对和历史档复算。
 

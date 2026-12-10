@@ -1,5 +1,5 @@
 import { parseArgs } from "node:util";
-import { evidence, issue, preview, publicList, verify } from "./dispatch.js";
+import { archived, evidence, issue, preview, publicList, verify } from "./dispatch.js";
 import { reconcile, saveReconciliation, verifyReconciliation } from "./acceptance-receipts.js";
 import { schedule } from "./programme.js";
 import { compareSchedules, issueSchedule, verifySchedule } from "./programme-archive.js";
@@ -8,11 +8,14 @@ import { issueVenue, venueReview, verifyVenue } from "./screen-log.js";
 import { issueRecovery, recovery, verifyRecovery } from "./recovery-cases.js";
 import { auditIntake } from "./intake-audit.js";
 import { changes } from "./reconciliation.js";
+import { clockEvidence } from "./timing.js";
 import { key, time } from "./activity.js";
 
 const core = ["manifest", "directory", "observations", "width"];
 const commands: Record<string, string[]> = {
   "audit-intake": ["report", "manifest", "source", "start", "end"],
+  "clock-evidence": ["report", "manifest", "session"],
+  "sync-review": ["report"],
   venue: ["schedule", "log", "cutoff", "output"],
   "verify-venue": ["schedule", "log", "audit"],
   recover: ["report", "tickets", "cutoff", "output"],
@@ -88,6 +91,11 @@ async function main([name, ...args]: string[]) {
   }
   if (name === "verify-reconciliation") return verifyReconciliation(get("report"), get("receipts"), get("audit"));
   if (name === "changes") return changes(get("before"), get("after"));
+  if (name === "sync-review") {
+    const { checksum, report } = await archived(get("report"));
+    return { checksum, show: report.show, timing: report.timing };
+  }
+  if (name === "clock-evidence") return clockEvidence(get("report"), get("manifest"), key(get("session"), "session"));
   if (name === "evidence") return evidence(get("report"), get("manifest"), key(get("session"), "session"));
   if (name === "public") return publicList(get("report"));
   const inputs = { manifest: get("manifest"), directory: get("directory"), observations: get("observations"),

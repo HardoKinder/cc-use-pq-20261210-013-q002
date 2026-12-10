@@ -30,7 +30,7 @@ function clipWork(clips: Report["clips"], rooms: ReadonlyMap<string, string>) {
     const occurrence = (counts.get(key) ?? 0) + 1;
     counts.set(key, occurrence);
     pending.push({ key: "clip:" + key + "/" + occurrence, room: rooms.get(row.session) ?? null,
-      session: row.session, priority: row.status === "conflicting_evidence" ? 15 : 40,
+      session: row.session, priority: row.status === "conflicting_evidence" || row.status === "need_evidence" ? 15 : 40,
       reason: row.status, context: { span: row.span, window: row.window,
         checks: row.evidence.map(x => ({ id: x.id, seat: x.seat, verdict: x.verdict })) } });
   }

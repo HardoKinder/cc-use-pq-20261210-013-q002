@@ -5,6 +5,7 @@ import { key, object, time } from "./activity.js";
 import { ingest, inventory, originals, readJSON } from "./ingest.js";
 import { checkClips, compare, observations, scope } from "./observations.js";
 import { assemble } from "./session.js";
+import { buildTiming, partition, timingSection } from "./timing.js";
 
 export interface Input {
   manifest: string;
@@ -28,7 +29,10 @@ export async function preview(input: Input, cutoff: number) {
   time(cutoff, "receipt cutoff");
   const [rules, checks, source] = await Promise.all([readJSON(input.directory).then(scope),
     readJSON(input.observations).then(observations), ingest(input.manifest, input.width)]);
-  const result = assemble(source.events, rules.seats, cutoff);
+  const { rest } = partition(source.events);
+  const result = assemble(rest, rules.seats, cutoff);
+  const timing = buildTiming(source.events, result.sessions, rules.seats, cutoff);
+  const clips = checkClips(result.sessions, checks, rules, cutoff, timing.index);
   return {
     schema: "show-handoff/1",
     show: rules.show,
@@ -41,7 +45,8 @@ export async function preview(input: Input, cutoff: number) {
     sessions: result.sessions,
     rejected: result.rejected,
     issues: source.issues,
-    clips: checkClips(result.sessions, checks, rules, cutoff),
+    clips,
+    timing: timingSection(timing, clips, result.sessions),
   };
 }
 type Report = Awaited<ReturnType<typeof preview>>;
@@ -72,12 +77,15 @@ export async function issue(input: Input, cutoff: number, path: string) {
 export async function archived(path: string) {
   const value = object(await readJSON(path, 32 * 1024 * 1024), ["checksum", "report"], "archive");
   if (value.checksum !== digest(value.report)) throw new Error("archive checksum mismatch");
-  const report = object(value.report, ["schema", "show", "cutoff", "inputs", "sessions", "rejected", "issues", "clips"], "report");
+  const report = object(value.report, ["schema", "show", "cutoff", "inputs", "sessions", "rejected", "issues", "clips",
+    "timing"], "report");
   if (report.schema !== "show-handoff/1") throw new Error("unsupported handoff document");
   key(report.show, "show");
   time(report.cutoff, "cutoff");
-  for (const array of ["sessions", "rejected", "issues", "clips"]) {
-    if (!Array.isArray(report[array])) throw new Error("invalid report section " + array);
+  for (const array of ["sessions", "rejected", "issues", "clips", "timing"]) {
+    if (!Array.isArray(report[array]) && !(array === "timing" && report[array] && typeof report[array] === "object")) {
+      throw new Error("invalid report section " + array);
+    }
   }
   const input = object(report.inputs, ["directory", "checks", "sources"], "report inputs");
   if (!Array.isArray(input.sources)) throw new Error("invalid report inventory");

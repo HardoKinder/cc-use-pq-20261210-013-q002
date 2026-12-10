@@ -15,7 +15,8 @@ export type Activity =
   | (Base & { type: "step"; tool: string; result: "done" | "error"; note: string })
   | (Base & { type: "answer"; topic: string; text: string })
   | (Base & { type: "clip"; clip: string; start: number; end: number; access: "public" | "internal" })
-  | (Base & { type: "close"; outcome: "complete" | "abandoned" });
+  | (Base & { type: "close"; outcome: "complete" | "abandoned" })
+  | (Base & { type: "sync"; from: number; to: number; offset: number; state: "sound" | "doubtful" });
 
 export function object(value: unknown, allowed: readonly string[], name: string) {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("invalid " + name);
@@ -37,6 +38,13 @@ export function time(value: unknown, name: string, min = 0) {
   return value;
 }
 
+export function signed(value: unknown, name: string) {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || Math.abs(value) > 1_000_000) {
+    throw new Error("invalid " + name);
+  }
+  return value;
+}
+
 function description(value: unknown, label: string) {
   if (typeof value !== "string" || !value.trim() || value.includes("\0") || Buffer.byteLength(value) > 2048) {
     throw new Error("invalid " + label);
@@ -48,6 +56,7 @@ const common = ["sequence", "minute", "received", "seat"];
 const fields = {
   open: ["team", "room"], step: ["tool", "result", "note"], answer: ["topic", "text"],
   clip: ["clip", "start", "end", "access"], close: ["outcome"],
+  sync: ["from", "to", "offset", "state"],
 };
 
 export function activity(frame: Good): Activity {
@@ -76,5 +85,12 @@ export function activity(frame: Good): Activity {
     case "close":
       if (data.outcome !== "complete" && data.outcome !== "abandoned") throw new Error("invalid outcome");
       return { ...base, type: frame.type, outcome: data.outcome };
+    case "sync": {
+      if (data.state !== "sound" && data.state !== "doubtful") throw new Error("invalid calibration state");
+      const from = time(data.from, "calibration from");
+      const to = time(data.to, "calibration to", from + 1);
+      return { ...base, type: frame.type, from, to, offset: signed(data.offset, "clock offset"),
+        state: data.state };
+    }
   }
 }

@@ -1,5 +1,6 @@
 import { key, object, time, type Activity } from "./activity.js";
 import type { Seat, Session } from "./session.js";
+import { demonstrationDecision, timedRows, type TimedRow, type TimingIndex } from "./timing.js";
 
 export interface Observation {
   id: string;
@@ -67,13 +68,15 @@ export interface Finding {
   session: string;
   id: string;
   status: "public" | "internal" | "incomplete" | "outside_session" | "missing_coverage" |
-    "conflicting_evidence" | "duplicate_clip" | "no_demonstration";
+    "conflicting_evidence" | "duplicate_clip" | "no_demonstration" | "need_evidence";
   span: Activity["span"];
   window: { start: number; end: number };
   evidence: Observation[];
+  timing: TimedRow[];
 }
 
-export function checkClips(sessions: Session[], checks: Observation[], rules: Scope, cutoff: number) {
+export function checkClips(sessions: Session[], checks: Observation[], rules: Scope, cutoff: number,
+  timing?: TimingIndex) {
   const active = checks.filter(row => row.seen <= cutoff);
   const groups = new Map<string, Observation[]>();
   for (const row of active) {
@@ -111,18 +114,19 @@ export function checkClips(sessions: Session[], checks: Observation[], rules: Sc
         && rules.seats.get(row.seat)?.room === session.room && row.start <= clip.start && row.end >= clip.end;
       const evidence = (observationsByClip.get(index) ?? []).filter(matches);
       const conflicts = (contestedByClip.get(index) ?? []).filter(matches);
-      const coveredActivity = session.events.some(row => row.type === "step" && row.result === "done"
-        && clip.start <= row.minute && row.minute < clip.end);
+      const rows = timedRows(session, { start: clip.start, end: clip.end }, timing ?? new Map());
+      const demonstration = demonstrationDecision(rows);
       let status: Finding["status"];
       if ((counts.get(clip.clip) ?? 0) > 1) status = "duplicate_clip";
       else if (session.outcome !== "complete") status = "incomplete";
       else if (clip.start < first.minute || clip.end > last.minute) status = "outside_session";
-      else if (!coveredActivity) status = "no_demonstration";
+      else if (demonstration.hold && !demonstration.confirmed) status = "need_evidence";
+      else if (!demonstration.confirmed) status = "no_demonstration";
       else if (conflicts.length || evidence.some(row => row.verdict === "obscured")) status = "conflicting_evidence";
       else if (!evidence.some(row => row.verdict === "confirmed")) status = "missing_coverage";
       else status = clip.access;
       findings.push({ session: session.id, id: clip.clip, status, span: clip.span,
-        window: { start: clip.start, end: clip.end }, evidence: [...evidence, ...conflicts] });
+        window: { start: clip.start, end: clip.end }, evidence: [...evidence, ...conflicts], timing: rows });
     }
   }
   return findings;
