@@ -31,6 +31,7 @@ function same(a: Activity, b: Activity) {
 }
 
 function accepts(seat: Seat, event: Activity) {
+  if (event.type === "sync") return seat.role === "operator" || seat.role === "moderator";
   if (event.type === "open" || event.type === "close" || event.type === "answer") return seat.role === "moderator";
   return seat.role === "operator";
 }
@@ -55,8 +56,10 @@ export function assemble(events: readonly Activity[], seats: ReadonlyMap<string,
     bySession.set(row.session, sequence);
   }
   const sessions: Session[] = [];
+  const calibrations: Activity[] = [];
   for (const id of [...bySession.keys()].sort(order)) {
     const chosen: Activity[] = [];
+    let consumed = 0;
     let dispute = false;
     let anchor: Session | undefined;
     let ended = false;
@@ -65,8 +68,12 @@ export function assemble(events: readonly Activity[], seats: ReadonlyMap<string,
       copies.sort((a, b) => a.received - b.received || order(a.span.source, b.span.source)
         || a.span.begin - b.span.begin);
       const [first, ...rest] = copies;
-      if (dispute || ended || index !== chosen.length + 1) {
-        for (const row of copies) refuse(row, ended ? "after_close" : "sequence_unavailable");
+      if (dispute || ended) {
+        for (const row of copies) refuse(row, "after_close");
+        continue;
+      }
+      if (index !== consumed + 1) {
+        for (const row of copies) refuse(row, "sequence_unavailable");
         continue;
       }
       if (rest.some(row => !same(row, first))) {
@@ -82,6 +89,12 @@ export function assemble(events: readonly Activity[], seats: ReadonlyMap<string,
         refuse(first, "session_context_mismatch");
         continue;
       }
+      consumed++;
+      if (first.type === "sync") {
+        // Calibration occupies its sequence slot but never enters the session log.
+        calibrations.push(first);
+        continue;
+      }
       chosen.push(first);
       if (first.type === "close") {
         anchor.outcome = first.outcome;
@@ -93,5 +106,7 @@ export function assemble(events: readonly Activity[], seats: ReadonlyMap<string,
       sessions.push(anchor);
     }
   }
-  return { sessions, rejected };
+  calibrations.sort((a, b) => a.received - b.received || order(a.span.source, b.span.source)
+    || a.span.begin - b.span.begin);
+  return { sessions, rejected, calibrations };
 }

@@ -1,5 +1,5 @@
 import { parseArgs } from "node:util";
-import { evidence, issue, preview, publicList, verify } from "./dispatch.js";
+import { archived, clockEvidence, evidence, issue, preview, publicList, verify } from "./dispatch.js";
 import { reconcile, saveReconciliation, verifyReconciliation } from "./acceptance-receipts.js";
 import { schedule } from "./programme.js";
 import { compareSchedules, issueSchedule, verifySchedule } from "./programme-archive.js";
@@ -24,6 +24,7 @@ const commands: Record<string, string[]> = {
   "verify-reconciliation": ["report", "receipts", "audit"],
   preview: [...core, "cutoff"], issue: [...core, "cutoff", "output"],
   verify: [...core, "report"], evidence: ["report", "manifest", "session"], public: ["report"],
+  clocks: ["report"], "clock-evidence": ["report", "manifest", "seat"],
 };
 
 function number(value: string | undefined, label: string, minimum = 0) {
@@ -89,6 +90,13 @@ async function main([name, ...args]: string[]) {
   if (name === "verify-reconciliation") return verifyReconciliation(get("report"), get("receipts"), get("audit"));
   if (name === "changes") return changes(get("before"), get("after"));
   if (name === "evidence") return evidence(get("report"), get("manifest"), key(get("session"), "session"));
+  if (name === "clocks") {
+    const { report } = await archived(get("report"));
+    return report.clocks;
+  }
+  if (name === "clock-evidence") {
+    return clockEvidence(get("report"), get("manifest"), key(get("seat"), "seat"));
+  }
   if (name === "public") return publicList(get("report"));
   const inputs = { manifest: get("manifest"), directory: get("directory"), observations: get("observations"),
     width: number(parsed.values.width ?? "8192", "width", 1) };

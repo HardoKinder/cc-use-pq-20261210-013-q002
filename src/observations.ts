@@ -1,5 +1,6 @@
 import { key, object, time, type Activity } from "./activity.js";
 import type { Seat, Session } from "./session.js";
+import { buildClocks } from "./clock-audit.js";
 
 export interface Observation {
   id: string;
@@ -67,13 +68,24 @@ export interface Finding {
   session: string;
   id: string;
   status: "public" | "internal" | "incomplete" | "outside_session" | "missing_coverage" |
-    "conflicting_evidence" | "duplicate_clip" | "no_demonstration";
+    "conflicting_evidence" | "duplicate_clip" | "no_demonstration" |
+    "clock_uncalibrated" | "clock_conflict" | "clock_outside";
   span: Activity["span"];
   window: { start: number; end: number };
   evidence: Observation[];
+  clock?: {
+    seat: string;
+    reported: number;
+    corrected: number | null;
+    status: "inside" | "outside" | "clock_uncalibrated" | "clock_conflict";
+  };
 }
 
-export function checkClips(sessions: Session[], checks: Observation[], rules: Scope, cutoff: number) {
+type Sync = Extract<Activity, { type: "sync" }>;
+
+export function checkClips(sessions: Session[], checks: Observation[], rules: Scope, cutoff: number,
+  syncRows: Sync[] = []) {
+  const clocks = buildClocks(syncRows);
   const active = checks.filter(row => row.seen <= cutoff);
   const groups = new Map<string, Observation[]>();
   for (const row of active) {
@@ -111,18 +123,60 @@ export function checkClips(sessions: Session[], checks: Observation[], rules: Sc
         && rules.seats.get(row.seat)?.room === session.room && row.start <= clip.start && row.end >= clip.end;
       const evidence = (observationsByClip.get(index) ?? []).filter(matches);
       const conflicts = (contestedByClip.get(index) ?? []).filter(matches);
-      const coveredActivity = session.events.some(row => row.type === "step" && row.result === "done"
-        && clip.start <= row.minute && row.minute < clip.end);
+      const allSteps = session.events.filter((row): row is Extract<Activity, { type: "step" }> =>
+        row.type === "step" && row.result === "done");
+      // Effective time of each demonstration on the reference clock.  A seat's
+      // self-reported minute is never trusted once calibration material exists
+      // for it; seats with no calibration keep their reported minute unchecked.
+      const effective = allSteps.map(row => {
+        const model = clocks.get(row.seat);
+        if (!model) return { row, minute: row.minute };
+        if (!model.calibrated) return { row, minute: null as number | null };
+        return { row, minute: row.minute + model.offset };
+      });
+      const demonstrations = effective.filter(item =>
+        item.minute !== null && clip.start <= item.minute && item.minute < clip.end);
+      // A calibrated seat whose corrected time cannot be settled, or whose
+      // operation leaves the window, blocks release rather than guessing.
+      const clocked = effective
+        .filter(item => clocks.has(item.row.seat))
+        .map(item => {
+          const model = clocks.get(item.row.seat)!;
+          if (!model.calibrated) {
+            return { row: item.row, corrected: null as number | null,
+              status: model.basedOn.some(reading => reading.reliable)
+                ? "clock_conflict" as const : "clock_uncalibrated" as const };
+          }
+          const corrected = item.minute!;
+          return { row: item.row, corrected,
+            status: (clip.start <= corrected && corrected < clip.end) ? "inside" as const : "outside" as const };
+        });
+      const blocked = clocked.find(item => item.status !== "inside");
+      const coveredActivity = demonstrations.length > 0;
       let status: Finding["status"];
       if ((counts.get(clip.clip) ?? 0) > 1) status = "duplicate_clip";
       else if (session.outcome !== "complete") status = "incomplete";
       else if (clip.start < first.minute || clip.end > last.minute) status = "outside_session";
+      else if (blocked) {
+        // Clock evidence exists and cannot place the operation inside the
+        // window: the self-reported minute is never enough to release.
+        status = blocked.status === "outside" ? "clock_outside"
+          : blocked.status === "clock_conflict" ? "clock_conflict"
+          : "clock_uncalibrated";
+      }
       else if (!coveredActivity) status = "no_demonstration";
       else if (conflicts.length || evidence.some(row => row.verdict === "obscured")) status = "conflicting_evidence";
       else if (!evidence.some(row => row.verdict === "confirmed")) status = "missing_coverage";
       else status = clip.access;
-      findings.push({ session: session.id, id: clip.clip, status, span: clip.span,
-        window: { start: clip.start, end: clip.end }, evidence: [...evidence, ...conflicts] });
+      const finding: Finding = { session: session.id, id: clip.clip, status, span: clip.span,
+        window: { start: clip.start, end: clip.end }, evidence: [...evidence, ...conflicts] };
+      if (blocked) {
+        finding.clock = {
+          seat: blocked.row.seat, reported: blocked.row.minute, corrected: blocked.corrected,
+          status: blocked.status === "outside" ? "outside" : blocked.status,
+        };
+      }
+      findings.push(finding);
     }
   }
   return findings;

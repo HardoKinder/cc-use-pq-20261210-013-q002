@@ -15,7 +15,8 @@ export type Activity =
   | (Base & { type: "step"; tool: string; result: "done" | "error"; note: string })
   | (Base & { type: "answer"; topic: string; text: string })
   | (Base & { type: "clip"; clip: string; start: number; end: number; access: "public" | "internal" })
-  | (Base & { type: "close"; outcome: "complete" | "abandoned" });
+  | (Base & { type: "close"; outcome: "complete" | "abandoned" })
+  | (Base & { type: "sync"; clock: number; reliable: boolean });
 
 export function object(value: unknown, allowed: readonly string[], name: string) {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("invalid " + name);
@@ -47,7 +48,7 @@ function description(value: unknown, label: string) {
 const common = ["sequence", "minute", "received", "seat"];
 const fields = {
   open: ["team", "room"], step: ["tool", "result", "note"], answer: ["topic", "text"],
-  clip: ["clip", "start", "end", "access"], close: ["outcome"],
+  clip: ["clip", "start", "end", "access"], close: ["outcome"], sync: ["clock", "reliable"],
 };
 
 export function activity(frame: Good): Activity {
@@ -76,5 +77,8 @@ export function activity(frame: Good): Activity {
     case "close":
       if (data.outcome !== "complete" && data.outcome !== "abandoned") throw new Error("invalid outcome");
       return { ...base, type: frame.type, outcome: data.outcome };
+    case "sync":
+      if (typeof data.reliable !== "boolean") throw new Error("invalid calibration reliability");
+      return { ...base, type: frame.type, clock: time(data.clock, "reference clock"), reliable: data.reliable };
   }
 }
